@@ -1,37 +1,38 @@
 import subprocess
+from datetime import datetime
+
+
+def log(msg: str):
+    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}")
 
 
 def open_app(app_name: str):
-    """Opens a Mac application by name."""
-    try:
-        subprocess.Popen(["open", "-a", app_name])
-        print(f"Opened: {app_name}")
-    except Exception as e:
-        print(f"Failed to open {app_name}: {e}")
+    result = subprocess.run(["open", "-a", app_name], capture_output=True, text=True)
+    if result.returncode == 0:
+        log(f"Opened: {app_name}")
+    else:
+        log(f"Failed to open {app_name}: {result.stderr.strip()}")
+        from speaker import speak
+        speak(f"I couldn't find {app_name}. Is it installed?")
 
 
 def close_app(app_name: str):
-    """Quits a Mac application by name."""
-    try:
-        subprocess.run(["osascript", "-e", f'quit app "{app_name}"'])
-        print(f"Closed: {app_name}")
-    except Exception as e:
-        print(f"Failed to close {app_name}: {e}")
+    subprocess.run(["osascript", "-e", f'quit app "{app_name}"'])
+    log(f"Closed: {app_name}")
 
 
 def web_search(query: str):
-    """Opens a Google search in the default browser."""
     import urllib.parse
     url = f"https://www.google.com/search?q={urllib.parse.quote(query)}"
     subprocess.Popen(["open", url])
-    print(f"Searching for: {query}")
+    log(f"Web search: {query}")
 
 
 def execute(action: dict):
-    """Executes the action returned by the AI brain."""
     action_type = action.get("action")
+    log(f"Action: {action_type} | {action}")
 
-    if action_type == "open_apps":
+    if action_type in ("open_apps", "open_app"):
         for app in action.get("apps", []):
             open_app(app)
 
@@ -43,7 +44,7 @@ def execute(action: dict):
         web_search(action.get("query", ""))
 
     elif action_type == "unknown":
-        print("No action taken — command not understood.")
+        log("No action taken — command not understood.")
 
     else:
-        print(f"Unknown action type: {action_type}")
+        log(f"Unknown action type: {action_type}")

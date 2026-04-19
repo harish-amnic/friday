@@ -1,38 +1,53 @@
 import sounddevice as sd
 import numpy as np
-import whisper
-import tempfile
-import scipy.io.wavfile as wav
+import speech_recognition as sr
 
 SAMPLE_RATE = 16000
-RECORD_SECONDS = 5
-MODEL_SIZE = "base"  # Options: tiny, base, small, medium, large
-
-# Load Whisper model once
-print("Loading Whisper model...")
-model = whisper.load_model(MODEL_SIZE)
-
-
-def record_audio(duration=RECORD_SECONDS):
-    """Records audio from microphone and returns as numpy array."""
-    print(f"Recording for {duration} seconds... Speak now!")
-    audio = sd.rec(int(duration * SAMPLE_RATE), samplerate=SAMPLE_RATE, channels=1, dtype='float32')
-    sd.wait()
-    print("Recording complete.")
-    return audio.flatten()
-
-
-def transcribe(audio: np.ndarray) -> str:
-    """Transcribes audio array to text using Whisper."""
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-        wav.write(f.name, SAMPLE_RATE, (audio * 32767).astype(np.int16))
-        result = model.transcribe(f.name)
-    return result["text"].strip()
+CHUNK_DURATION = 0.1       # seconds per chunk
+SILENCE_THRESHOLD = 0.01   # amplitude below this = silence
+SILENCE_TIMEOUT = 2.0      # stop after this many seconds of silence
+MAX_DURATION = 15.0        # hard cap
 
 
 def listen_and_transcribe() -> str:
-    """Records audio and returns transcribed text."""
-    audio = record_audio()
-    text = transcribe(audio)
-    print(f"You said: {text}")
-    return text
+    print("Listening... (stops after 2s silence)")
+
+    chunks = []
+    silence_duration = 0.0
+    chunk_size = int(SAMPLE_RATE * CHUNK_DURATION)
+    started = False
+
+    with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16") as stream:
+        while True:
+            chunk, _ = stream.read(chunk_size)
+            amplitude = np.max(np.abs(chunk)) / 32768.0
+
+            if amplitude > SILENCE_THRESHOLD:
+                started = True
+                silence_duration = 0.0
+                chunks.append(chunk.copy())
+            elif started:
+                silence_duration += CHUNK_DURATION
+                chunks.append(chunk.copy())
+                if silence_duration >= SILENCE_TIMEOUT:
+                    break
+
+            if sum(len(c) for c in chunks) / SAMPLE_RATE >= MAX_DURATION:
+                break
+
+    if not chunks:
+        return ""
+
+    audio_data = np.concatenate(chunks, axis=0)
+    audio = sr.AudioData(audio_data.tobytes(), SAMPLE_RATE, 2)
+
+    recognizer = sr.Recognizer()
+    try:
+        text = recognizer.recognize_google(audio)
+        print(f"You said: {text}")
+        return text
+    except sr.UnknownValueError:
+        return ""
+    except sr.RequestError as e:
+        print(f"Speech recognition error: {e}")
+        return ""

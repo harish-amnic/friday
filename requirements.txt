@@ -1,6 +1,4 @@
-anthropic
-openai-whisper
+SpeechRecognition
 sounddevice
 numpy
 scipy
-pyaudio

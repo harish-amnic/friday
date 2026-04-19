@@ -1,8 +1,5 @@
-import anthropic
 import json
-import os
-
-client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+import urllib.request
 
 SYSTEM_PROMPT = """
 You are Friday, a smart Mac desktop assistant.
@@ -38,19 +35,36 @@ Response: {"action": "open_apps", "apps": ["Spotify"], "response": "Sure, openin
 
 
 def understand_command(text: str) -> dict:
-    """Sends user command to Claude and returns parsed action dict."""
-    message = client.messages.create(
-        model="claude-sonnet-4-6",
-        max_tokens=300,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": text}]
+    """Sends user command to local Ollama and returns parsed action dict."""
+    prompt = f"{SYSTEM_PROMPT}\n\nUser command: {text}\n\nRespond with ONLY valid JSON:"
+
+    payload = json.dumps({
+        "model": "llama3",
+        "prompt": prompt,
+        "stream": True
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        "http://localhost:11434/api/generate",
+        data=payload,
+        headers={"Content-Type": "application/json"}
     )
 
-    raw = message.content[0].text.strip()
-
     try:
+        raw = ""
+        with urllib.request.urlopen(req, timeout=30) as res:
+            for line in res:
+                chunk = json.loads(line.decode("utf-8"))
+                raw += chunk.get("response", "")
+                if chunk.get("done"):
+                    break
+        raw = raw.strip()
+        # Extract JSON if wrapped in markdown code block
+        if "```" in raw:
+            raw = raw.split("```")[1].replace("json", "").strip()
         return json.loads(raw)
-    except json.JSONDecodeError:
+    except Exception as e:
+        print(f"Brain error: {e}")
         return {
             "action": "unknown",
             "response": "Sorry, I didn't quite understand that. Could you repeat?"
